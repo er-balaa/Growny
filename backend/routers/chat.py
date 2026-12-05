@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException
-from auth import verify_firebase_token
+from auth import verify_google_token
 from models import ChatMessage, AgentResponse
 from agents.orchestrator import route_message
 
 router = APIRouter()
 
 @router.post("/chat", response_model=AgentResponse)
-async def unified_chat(chat: ChatMessage, user_data: dict = Depends(verify_firebase_token)):
+async def unified_chat(chat: ChatMessage, user_data: dict = Depends(verify_google_token)):
     print(f"=== CHAT DEBUG ===")
     print(f"Message: {chat.text}")
     print(f"User: {user_data['uid']}")
@@ -32,3 +32,4 @@ async def unified_chat(chat: ChatMessage, user_data: dict = Depends(verify_fireb
         import traceback
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
+

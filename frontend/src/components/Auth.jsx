@@ -1,82 +1,71 @@
 import React, { useState } from 'react';
-import { signInWithPopup, signOut } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { useGoogleLogin } from '@react-oauth/google';
+import { buildUserFromCredential, saveSession } from '../google-auth.js';
 import './Auth.css';
 
 const Auth = ({ user, onAuthStateChange }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  const handleGoogleSignIn = async () => {
-    if (!auth || !googleProvider) {
-      setError('Firebase is not properly configured. Please check your environment variables.');
-      return;
-    }
+  const login = useGoogleLogin({
+    // Request an ID token (credential) rather than an access token
+    flow: 'implicit',
+    onSuccess: async (tokenResponse) => {
+      try {
+        // tokenResponse.access_token — use it to fetch profile from Google
+        // We'll fetch user info from Google's userinfo endpoint to get sub/email/name/picture
+        const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${tokenResponse.access_token}` },
+        });
+        if (!res.ok) throw new Error('Failed to fetch user info from Google');
+        const profile = await res.json();
 
+        const userInfo = {
+          uid: profile.sub,
+          email: profile.email,
+          displayName: profile.name,
+          photoURL: profile.picture,
+          token: tokenResponse.access_token,
+        };
+
+        saveSession(tokenResponse.access_token, userInfo);
+        onAuthStateChange(userInfo);
+      } catch (err) {
+        console.error('Google login error:', err);
+        setError('Failed to complete sign-in. Please try again.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    onError: (err) => {
+      console.error('Google OAuth error:', err);
+      setError('Sign-in failed. Please try again.');
+      setLoading(false);
+    },
+    onNonOAuthError: (err) => {
+      if (err.type === 'popup_closed') {
+        // User closed the popup — not an error worth showing
+      } else {
+        setError('Pop-up was blocked. Please allow pop-ups and try again.');
+      }
+      setLoading(false);
+    },
+  });
+
+  const handleGoogleSignIn = () => {
     setLoading(true);
     setError(null);
-
-    try {
-      console.log('Starting Google sign-in with popup...');
-      const { signInWithPopup } = await import('firebase/auth');
-      const result = await signInWithPopup(auth, googleProvider);
-
-      if (result && result.user) {
-        console.log('Google sign-in successful:', result.user.displayName);
-        const token = await result.user.getIdToken();
-        onAuthStateChange({
-          uid: result.user.uid,
-          email: result.user.email,
-          displayName: result.user.displayName,
-          photoURL: result.user.photoURL,
-          token
-        });
-      }
-    } catch (error) {
-      console.error('Error signing in with Google:', error);
-
-      if (error.code === 'auth/popup-closed-by-user') {
-        console.log('Sign-in popup was closed by user');
-      } else if (error.code === 'auth/popup-blocked') {
-        setError('Pop-up was blocked by your browser. Please allow pop-ups and try again.');
-      } else if (error.code === 'auth/cancelled-popup-request') {
-        console.log('Previous popup request cancelled');
-      } else if (error.code === 'auth/network-request-failed') {
-        setError('Network error. Please check your internet connection.');
-      } else {
-        setError(`Sign in error: ${error.message}`);
-      }
-    } finally {
-      setLoading(false);
-    }
+    login();
   };
 
-  const handleSignOut = async () => {
-    if (!auth) {
-      onAuthStateChange(null);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { signOut } = await import('firebase/auth');
-      await signOut(auth);
-      onAuthStateChange(null);
-    } catch (error) {
-      console.error('Error signing out:', error);
-    } finally {
-      setLoading(false);
-    }
+  const handleSignOut = () => {
+    onAuthStateChange(null);
   };
 
   if (user) {
     return (
-      <button
-        onClick={handleSignOut}
-        disabled={loading}
-        className="btn-secondary"
-      >
-        {loading ? '...' : 'Sign Out'}
+      <button onClick={handleSignOut} className="btn-secondary">
+        Sign Out
       </button>
     );
   }
@@ -98,7 +87,7 @@ const Auth = ({ user, onAuthStateChange }) => {
 
       <button
         onClick={handleGoogleSignIn}
-        disabled={loading || !auth || !googleProvider}
+        disabled={loading}
         className="google-auth-btn"
         id="google-signin-btn"
       >
@@ -109,8 +98,6 @@ const Auth = ({ user, onAuthStateChange }) => {
             </svg>
             Signing in...
           </span>
-        ) : !auth || !googleProvider ? (
-          'Firebase Not Configured'
         ) : (
           <>
             <svg className="google-icon" viewBox="0 0 24 24">

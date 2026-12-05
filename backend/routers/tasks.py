@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List
-from auth import verify_firebase_token
+from auth import verify_google_token
 from config import supabase
 from models import TaskResponse
 
 router = APIRouter()
 
 @router.get("/tasks", response_model=List[TaskResponse])
-async def get_tasks(user_data: dict = Depends(verify_firebase_token)):
+async def get_tasks(user_data: dict = Depends(verify_google_token)):
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not available")
         
@@ -31,7 +31,7 @@ async def get_tasks(user_data: dict = Depends(verify_firebase_token)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/tasks/{task_id}")
-async def delete_task(task_id: str, user_data: dict = Depends(verify_firebase_token)):
+async def delete_task(task_id: str, user_data: dict = Depends(verify_google_token)):
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not available")
     try:
@@ -60,3 +60,4 @@ async def delete_task(task_id: str, user_data: dict = Depends(verify_firebase_to
         return {"success": True, "message": "Task deleted successfully"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+

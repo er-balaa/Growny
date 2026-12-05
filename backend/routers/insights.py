@@ -5,7 +5,7 @@ GET /api/insights/daily       — AI spending summary for today
 GET /api/insights/tasks-due   — Today's tasks with AI prioritization notes
 """
 from fastapi import APIRouter, Depends
-from auth import verify_firebase_token
+from auth import verify_google_token
 from agents.tools.db_tools import get_recent_transactions, get_tasks_due_today
 from agents.tools.finance_tools import calculate_totals, spending_by_category
 from config import groq_client
@@ -29,7 +29,7 @@ def _groq_summary(prompt: str) -> str:
 
 
 @router.get("/insights/daily")
-async def daily_spending_insight(user_data: dict = Depends(verify_firebase_token)):
+async def daily_spending_insight(user_data: dict = Depends(verify_google_token)):
     """Return an AI-generated daily spending summary."""
     user_id = user_data["uid"]
     transactions = get_recent_transactions(user_id, limit=30)
@@ -63,7 +63,7 @@ async def daily_spending_insight(user_data: dict = Depends(verify_firebase_token
 
 
 @router.get("/insights/tasks-due")
-async def tasks_due_today(user_data: dict = Depends(verify_firebase_token)):
+async def tasks_due_today(user_data: dict = Depends(verify_google_token)):
     """Return today's due tasks with AI-generated prioritization notes."""
     user_id = user_data["uid"]
     tasks = get_tasks_due_today(user_id)
@@ -93,3 +93,4 @@ async def tasks_due_today(user_data: dict = Depends(verify_firebase_token)):
         "task_count": len(tasks),
         "insight": insight,
     }
+

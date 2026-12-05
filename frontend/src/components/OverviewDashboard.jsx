@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import TaskList from './TaskList';
 import { emailAPI } from '../services/api';
-import { auth } from '../firebase';
 
 const OverviewDashboard = ({ tasks = [], transactions = [], onDeleteTask }) => {
 

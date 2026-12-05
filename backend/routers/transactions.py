@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException
 from typing import List
-from auth import verify_firebase_token
+from auth import verify_google_token
 from config import supabase
 from models import TransactionResponse
 
 router = APIRouter()
 
 @router.get("/transactions", response_model=List[TransactionResponse])
-async def get_transactions(user_data: dict = Depends(verify_firebase_token)):
+async def get_transactions(user_data: dict = Depends(verify_google_token)):
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not available")
         
@@ -34,7 +34,7 @@ async def get_transactions(user_data: dict = Depends(verify_firebase_token)):
         raise HTTPException(status_code=500, detail=str(e))
 
 @router.delete("/transactions/{tx_id}")
-async def delete_transaction(tx_id: str, user_data: dict = Depends(verify_firebase_token)):
+async def delete_transaction(tx_id: str, user_data: dict = Depends(verify_google_token)):
     if not supabase:
         raise HTTPException(status_code=500, detail="Database not available")
     try:
@@ -44,3 +44,4 @@ async def delete_transaction(tx_id: str, user_data: dict = Depends(verify_fireba
         return {"success": True, "message": "Transaction deleted successfully"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+

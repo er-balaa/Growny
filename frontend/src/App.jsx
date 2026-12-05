@@ -7,8 +7,7 @@ import MoneyDashboard from './components/MoneyDashboard';
 import KnowledgeBase from './components/KnowledgeBase';
 import OverviewDashboard from './components/OverviewDashboard';
 import { taskAPI, moneyAPI } from './services/api';
-import { signOut, onAuthStateChanged } from 'firebase/auth';
-import { auth, getCurrentToken } from './firebase';
+import { clearSession, getStoredToken, saveSession } from './google-auth.js';
 import './App.css';
 
 // --- Professional Icons (SVG) ---
@@ -75,56 +74,22 @@ function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
-    if (!auth) {
-      setLoading(false);
-      return;
-    }
+    // Restore session from localStorage on mount (Google OAuth tokens persist there)
+    const storedUser = localStorage.getItem('user');
+    const storedToken = getStoredToken();
 
-    // Use Firebase's onAuthStateChanged for proper auth state management
-    // This ensures we always have fresh tokens and proper auth state
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+    if (storedUser && storedToken) {
       try {
-        if (firebaseUser) {
-          console.log('[App] Firebase user detected:', firebaseUser.email);
-
-          // Get a fresh token
-          const token = await getCurrentToken(false);
-
-          if (token) {
-            const userData = {
-              uid: firebaseUser.uid,
-              email: firebaseUser.email,
-              displayName: firebaseUser.displayName,
-              photoURL: firebaseUser.photoURL,
-              token
-            };
-
-            setUser(userData);
-            localStorage.setItem('user', JSON.stringify(userData));
-            localStorage.setItem('authToken', token);
-
-            // Load tasks and transactions after auth is confirmed
-            loadData(true);
-          } else {
-            console.warn('[App] No token available for authenticated user');
-            setLoading(false);
-          }
-        } else {
-          console.log('[App] No Firebase user');
-          setUser(null);
-          localStorage.removeItem('user');
-          localStorage.removeItem('authToken');
-          setTasks([]);
-          setLoading(false);
-        }
-      } catch (error) {
-        console.error('[App] Error in auth state change:', error);
+        const userData = JSON.parse(storedUser);
+        setUser(userData);
+        loadData(true);
+      } catch {
+        clearSession();
         setLoading(false);
       }
-    });
-
-    // Cleanup subscription on unmount
-    return () => unsubscribe();
+    } else {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -161,35 +126,24 @@ function App() {
   };
 
   const handleAuthStateChange = (userData) => {
-    // This is called by the Auth component for immediate UI feedback
-    // Firebase's onAuthStateChanged will handle the full auth flow
     if (userData) {
-      console.log('[App] Auth component reports sign-in, Firebase listener will handle data...');
-      // Just update UI immediately, Firebase listener will refresh token and load tasks
+      console.log('[App] Signed in:', userData.email);
       setUser(userData);
-      localStorage.setItem('user', JSON.stringify(userData));
-      if (userData.token) {
-        localStorage.setItem('authToken', userData.token);
-      }
+      saveSession(userData.token, userData);
+      loadData(true);
     } else {
-      // Sign out - clear everything
-      console.log('[App] User signed out');
+      console.log('[App] Signed out');
       setUser(null);
-      localStorage.removeItem('user');
-      localStorage.removeItem('authToken');
+      clearSession();
       setTasks([]);
       setSearchResults([]);
     }
   };
 
-  const handleSignOut = async () => {
-    try {
-      await signOut(auth);
-      handleAuthStateChange(null);
-      setShowProfileDropdown(false);
-    } catch (error) {
-      console.error('Error signing out:', error);
-    }
+  const handleSignOut = () => {
+    clearSession();
+    handleAuthStateChange(null);
+    setShowProfileDropdown(false);
   };
 
   const handleChatSubmit = async (e) => {

@@ -7,7 +7,7 @@ GET  /api/email/check-and-notify    — Auto-check for alerts and send if needed
 """
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from auth import verify_firebase_token
+from auth import verify_google_token
 from agents.tools.db_tools import get_wealth_summary, get_all_tasks, get_tasks_due_today
 from agents.tools.finance_tools import calculate_totals, spending_by_category
 from services.email_service import (
@@ -41,7 +41,7 @@ def _groq_insight(prompt: str) -> str:
 
 
 @router.post("/email/daily-digest")
-async def trigger_daily_digest(req: EmailRequest, user_data: dict = Depends(verify_firebase_token)):
+async def trigger_daily_digest(req: EmailRequest, user_data: dict = Depends(verify_google_token)):
     """Send the daily financial + task digest email."""
     user_id = user_data["uid"]
 
@@ -84,7 +84,7 @@ async def trigger_daily_digest(req: EmailRequest, user_data: dict = Depends(veri
 
 
 @router.get("/email/check-and-notify")
-async def check_and_notify(to_email: str, user_name: str = "there", user_data: dict = Depends(verify_firebase_token)):
+async def check_and_notify(to_email: str, user_name: str = "there", user_data: dict = Depends(verify_google_token)):
     """
     Auto-checks user data for anomalies and sends alerts if needed:
     - Negative balance
@@ -161,7 +161,7 @@ async def check_and_notify(to_email: str, user_name: str = "there", user_data: d
 
 
 @router.post("/email/test")
-async def send_test_email(req: EmailRequest, user_data: dict = Depends(verify_firebase_token)):
+async def send_test_email(req: EmailRequest, user_data: dict = Depends(verify_google_token)):
     """Send a simple test email to verify Gmail integration."""
     from services.email_service import _send_email, _base_template
 
@@ -185,3 +185,4 @@ async def send_test_email(req: EmailRequest, user_data: dict = Depends(verify_fi
         raise HTTPException(status_code=500, detail=result.get("error"))
 
     return {"message": "Test email sent successfully!", "to": req.to_email}
+

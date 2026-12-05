@@ -1,22 +1,20 @@
 import json
 from datetime import datetime
 from config import groq_client, supabase
-import google.generativeai as genai
 import os
 
 def get_vector(text: str):
     gemini_key = os.getenv("GEMINI_API_KEY")
     if not gemini_key:
         return None
-        
     try:
-        genai.configure(api_key=gemini_key)
-        res = genai.embed_content(
-            model="models/text-embedding-004",
-            content=text,
-            task_type="retrieval_document"
+        from google import genai
+        client = genai.Client(api_key=gemini_key)
+        res = client.models.embed_content(
+            model="text-embedding-004",
+            contents=text,
         )
-        return res['embedding']
+        return res.embeddings[0].values
     except Exception as e:
         print(f"Vector error: {e}")
         return None
