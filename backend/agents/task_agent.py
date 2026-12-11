@@ -1,87 +1,135 @@
+"""
+Task Agent
+- Groq (llama-3.3-70b) classifies the text into TASK / REMINDER / NOTE,
+  assigns priority (HIGH / MEDIUM / LOW), rewrites a clean summary, and
+  extracts a due date if mentioned.
+- Gemini (text-embedding-004) generates a 768-dim vector for semantic search.
+- Both are saved together to Supabase `tasks`.
+"""
 import json
+import threading
 from datetime import datetime
-from config import groq_client, supabase
-import os
+from config import groq_client, supabase, GROQ_MODEL
+from agents.embeddings import get_embedding
 
-def get_vector(text: str):
-    gemini_key = os.getenv("GEMINI_API_KEY")
-    if not gemini_key:
-        return None
-    try:
-        from google import genai
-        client = genai.Client(api_key=gemini_key)
-        res = client.models.embed_content(
-            model="text-embedding-004",
-            contents=text,
-        )
-        return res.embeddings[0].values
-    except Exception as e:
-        print(f"Vector error: {e}")
-        return None
+
+# ── Groq: classify & summarise ────────────────────────────────────────────────
 
 def analyze_todo(text: str) -> dict:
-    if not groq_client:
-        return {"category": "NOTE", "priority": "MEDIUM", "summary": text, "due_date": None}
-    
-    prompt_template = """
-    Current Date: """ + datetime.now().strftime('%Y-%m-%d') + """
-
-    Analyze the user input and classify it into one of these exact categories:
-    1. "TASK" - Actionable items that need to be done.
-    2. "REMINDER" - ONLY if the user explicitly uses the word 'remind' or 'reminder'. Otherwise, use 'TASK' or 'NOTE'.
-    3. "NOTE" - General information, ideas, or references to save.
-
-    Provide the result as a JSON object containing exactly these fields:
-    - "category": strictly "TASK", "REMINDER", or "NOTE".
-    - "priority": strictly "HIGH", "MEDIUM", or "LOW".
-    - "summary": A neat, actionable restatement. Use an imperative or first-person tone.
-    - "due_date": "YYYY-MM-DD" or null.
     """
-    
-    prompt = prompt_template + '\nInput: "' + text + '"'
+    Use Groq to classify the user's message and produce a structured task object.
+    Falls back to a plain NOTE if Groq is unavailable.
+    """
+    fallback = {
+        "category": "NOTE",
+        "priority": "MEDIUM",
+        "summary": text,
+        "due_date": None,
+        "tags": [],
+    }
+
+    if not groq_client:
+        print("[TaskAgent] Groq not available — using fallback")
+        return fallback
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    prompt = f"""Today is {today}.
+
+Analyze the user message and return a JSON object with these exact fields:
+- "category"  : one of "TASK", "REMINDER", "NOTE"
+    • TASK     — something actionable to do
+    • REMINDER — ONLY if the user explicitly says "remind" or "reminder"
+    • NOTE     — general information, ideas, or things to remember
+- "priority"  : one of "HIGH", "MEDIUM", "LOW"
+    • HIGH if urgent, deadline-driven, or important
+    • LOW  if vague, optional, or no time pressure
+- "summary"   : a clean, concise restatement in imperative tone (max 15 words)
+- "due_date"  : "YYYY-MM-DD" if a date/time is mentioned, otherwise null
+- "tags"      : array of 1–3 short topic labels (e.g. ["health", "finance"])
+
+Return ONLY the JSON object — no explanation.
+
+User message: "{text}"
+"""
     try:
         response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=GROQ_MODEL,
             messages=[{"role": "user", "content": prompt}],
             response_format={"type": "json_object"},
-            temperature=0.1
+            temperature=0.1,
         )
         data = json.loads(response.choices[0].message.content)
-        if data.get('category') not in ['TASK', 'REMINDER', 'NOTE']:
-             data['category'] = 'NOTE'
-        if not data.get('summary'):
-           data['summary'] = text
+
+        # Validate and sanitise
+        if data.get("category") not in ("TASK", "REMINDER", "NOTE"):
+            data["category"] = "NOTE"
+        if data.get("priority") not in ("HIGH", "MEDIUM", "LOW"):
+            data["priority"] = "MEDIUM"
+        if not data.get("summary"):
+            data["summary"] = text
+        if not isinstance(data.get("tags"), list):
+            data["tags"] = []
+
+        print(f"[TaskAgent] Classified → {data['category']} | {data['priority']} | {data['summary']}")
         return data
+
     except Exception as e:
-        print(f"AI Analysis Error: {e}")
-        return {"category": "NOTE", "priority": "MEDIUM", "summary": text, "due_date": None}
+        print(f"[TaskAgent] Groq error: {e}")
+        return fallback
+
+
+# ── Main entry point ───────────────────────────────────────────────────────────
 
 def process_task_message(text: str, user_id: str) -> str:
+    """
+    Full pipeline:
+      1. Groq  → categorize + summarize
+      2. Gemini → embed the summary
+      3. Supabase → save task with embedding
+    Returns a human-readable confirmation string.
+    """
+    # Step 1 — AI classification
     data = analyze_todo(text)
-    
+    summary = data.get("summary", text)
+
+    # Step 2 — Persist to Supabase immediately (embedding backfilled in background)
     if not supabase:
         return "Database connection error. Could not save task."
-        
+
     try:
-        summary_text = data.get('summary', text)
-        vector = get_vector(summary_text)
-        
         payload = {
-            "content": summary_text,
-            "raw_text": text,
-            "category": data.get('category', 'NOTE'),
-            "priority": data.get('priority', 'MEDIUM'),
-            "due_date": data.get('due_date'),
-            "embedding": vector,
-            "user_id": user_id
+            "user_id":   user_id,
+            "content":   summary,
+            "raw_text":  text,
+            "category":  data.get("category", "NOTE"),
+            "priority":  data.get("priority", "MEDIUM"),
+            "due_date":  data.get("due_date"),
+            "embedding": None,
         }
-        
+
         result = supabase.table("tasks").insert(payload).execute()
-        
+
         if result.data:
-            cat = result.data[0]['category'].capitalize()
-            return f"{cat} saved: '{summary_text}'"
+            saved = result.data[0]
+            saved_id = saved["id"]
+
+            def _backfill_embedding():
+                try:
+                    emb = get_embedding(summary)
+                    if emb:
+                        supabase.table("tasks").update({"embedding": emb}).eq("id", saved_id).eq("user_id", user_id).execute()
+                except Exception as e:
+                    print(f"[TaskAgent] Background embedding error: {e}")
+
+            threading.Thread(target=_backfill_embedding, daemon=True).start()
+
+            cat   = saved["category"].capitalize()
+            pri   = saved["priority"]
+            due   = f" • Due: {saved['due_date']}" if saved.get("due_date") else ""
+            return f"• **Saved {cat}** [**{pri}**]{due}: {summary}"
+
         return "Failed to save task."
+
     except Exception as e:
-        print(f"Task DB Error: {e}")
+        print(f"[TaskAgent] DB error: {e}")
         return f"Error saving task: {str(e)}"

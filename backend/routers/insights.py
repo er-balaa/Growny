@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends
 from auth import verify_google_token
 from agents.tools.db_tools import get_recent_transactions, get_tasks_due_today
 from agents.tools.finance_tools import calculate_totals, spending_by_category
-from config import groq_client
+from config import groq_client, GROQ_MODEL
 from datetime import datetime
 
 router = APIRouter()
@@ -19,7 +19,7 @@ def _groq_summary(prompt: str) -> str:
         return "AI service unavailable."
     try:
         response = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=GROQ_MODEL,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.4,
         )

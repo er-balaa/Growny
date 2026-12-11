@@ -2,9 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { chatAPI } from '../services/api';
 
 const BADGE = {
-  FINANCE: { label: 'Logged',    cls: 'badge-finance'  },
-  TASK:    { label: 'Saved',      cls: 'badge-task'     },
-  ERROR:   { label: 'Error',      cls: 'badge-error'    },
+  FINANCE: { label: 'Logged',         cls: 'badge-finance'  },
+  TASK:    { label: 'Saved',          cls: 'badge-task'     },
+  BOTH:    { label: 'Logged & Saved', cls: 'badge-task'     },
+  ERROR:   { label: 'Error',          cls: 'badge-error'    },
   GENERAL: null,
 };
 
@@ -17,12 +18,63 @@ if (mic) {
   mic.lang = 'en-US';
 }
 
+const renderInlineBold = (line) => {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+};
+
+const formatMessageText = (text) => {
+  if (!text) return null;
+  const lines = text.split('\n');
+  const blocks = [];
+  let bullets = [];
+
+  const flushBullets = (keyPrefix) => {
+    if (bullets.length > 0) {
+      blocks.push(
+        <ul key={`${keyPrefix}-ul`} style={{ margin: '6px 0', paddingLeft: '18px' }}>
+          {bullets.map((b, i) => (
+            <li key={i} style={{ marginBottom: '4px' }}>{renderInlineBold(b)}</li>
+          ))}
+        </ul>
+      );
+      bullets = [];
+    }
+  };
+
+  lines.forEach((rawLine, idx) => {
+    const trimmed = rawLine.trim();
+    const bulletMatch = trimmed.match(/^(?:•|-|\*)\s+(.*)$/);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+    } else {
+      flushBullets(`b-${idx}`);
+      if (trimmed === '') {
+        blocks.push(<div key={`sp-${idx}`} style={{ height: '6px' }} />);
+      } else {
+        blocks.push(
+          <p key={`p-${idx}`} style={{ margin: '4px 0' }}>
+            {renderInlineBold(trimmed)}
+          </p>
+        );
+      }
+    }
+  });
+  flushBullets('end');
+  return blocks;
+};
+
 const ChatView = ({ onDataRefresh, user }) => {
   const [messages, setMessages] = useState([
     {
       id: 'welcome',
       sender: 'agent',
-      text: "Hi! I'm Growny. I can help manage your money, tasks, and knowledge. What can I help you with?",
+      text: "Welcome to **Growny**. I can help you track finances, manage tasks, and analyze your wealth and productivity data.\n• Log an expense or income\n• Create a task, reminder, or note\n• Request a financial or productivity summary",
       type: 'GENERAL',
       steps: [],
     }
@@ -137,7 +189,7 @@ const ChatView = ({ onDataRefresh, user }) => {
 
       setMessages(prev => [...prev, agentMsg]);
 
-      if (['FINANCE', 'TASK'].includes(response.action_type)) {
+      if (['FINANCE', 'TASK', 'BOTH'].includes(response.action_type)) {
         onDataRefresh();
       }
 
@@ -166,7 +218,7 @@ const ChatView = ({ onDataRefresh, user }) => {
                 <div className="agent-avatar">M</div>
               )}
               <div className={`message-bubble ${msg.sender} ${msg.type ? msg.type.toLowerCase() : ''}`}>
-                <p>{msg.text}</p>
+                {msg.sender === 'agent' ? formatMessageText(msg.text) : <p>{msg.text}</p>}
 
                 {/* Action-type badge */}
                 {badge && msg.sender === 'agent' && (

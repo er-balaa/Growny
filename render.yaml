@@ -22,8 +22,10 @@ services:
         sync: false
       - key: GMAIL_APP_PASSWORD
         sync: false
-      - key: FIREBASE_ADMIN_SDK_PATH
-        value: ./firebase-admin-sdk.json
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
     healthCheckPath: /api/health
 
   # Cron Job to trigger email checks (runs every 5 minutes)

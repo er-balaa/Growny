@@ -53,6 +53,10 @@ def save_task(user_id: str, content: str, category: str, priority: str,
         return {"success": False, "error": str(e)}
 
 
+_TX_COLUMNS = "id,type,amount,currency,category,description,source,date,tags,created_at"
+_TASK_COLUMNS = "id,content,raw_text,category,priority,due_date,created_at"
+
+
 def get_recent_transactions(user_id: str, limit: int = 10) -> list:
     """Fetch the most recent transactions for a user."""
     if not supabase:
@@ -60,7 +64,7 @@ def get_recent_transactions(user_id: str, limit: int = 10) -> list:
     try:
         result = (
             supabase.table("transactions")
-            .select("*")
+            .select(_TX_COLUMNS)
             .eq("user_id", user_id)
             .order("created_at", desc=True)
             .limit(limit)
@@ -80,7 +84,7 @@ def get_tasks_due_today(user_id: str) -> list:
         today = datetime.now().strftime('%Y-%m-%d')
         result = (
             supabase.table("tasks")
-            .select("*")
+            .select(_TASK_COLUMNS)
             .eq("user_id", user_id)
             .eq("due_date", today)
             .execute()
@@ -93,41 +97,83 @@ def get_tasks_due_today(user_id: str) -> list:
 
 def get_wealth_summary(user_id: str) -> dict:
     """Compute total income, total expense, and net balance from ALL transactions."""
+    empty = {
+        "total_income": 0,
+        "total_expense": 0,
+        "net_balance": 0,
+        "today_expense": 0,
+        "today_income": 0,
+        "this_month_income": 0,
+        "this_month_expense": 0,
+        "currency": "INR",
+        "transaction_count": 0,
+        "category_breakdown": {},
+        "income_by_category": {},
+        "recent_transactions": [],
+    }
     if not supabase:
-        return {"total_income": 0, "total_expense": 0, "net_balance": 0, "today_expense": 0, "currency": "INR", "recent_transactions": []}
+        return empty
     try:
         result = (
             supabase.table("transactions")
-            .select("*")
+            .select(_TX_COLUMNS)
             .eq("user_id", user_id)
             .order("date", desc=True)
             .execute()
         )
         txns = result.data or []
-        today_str = datetime.now().strftime('%Y-%m-%d')
-        
-        total_income = sum(t["amount"] for t in txns if t.get("type") == "INCOME")
-        total_expense = sum(t["amount"] for t in txns if t.get("type") == "EXPENSE")
-        today_expense = sum(t["amount"] for t in txns if t.get("type") == "EXPENSE" and t.get("date") == today_str)
-        
-        net_balance = total_income - total_expense
+        now = datetime.now()
+        today_str = now.strftime('%Y-%m-%d')
+        month_prefix = now.strftime('%Y-%m')
+
+        total_income = 0.0
+        total_expense = 0.0
+        today_expense = 0.0
+        today_income = 0.0
+        this_month_income = 0.0
+        this_month_expense = 0.0
         category_breakdown = {}
+        income_by_category = {}
+
         for t in txns:
-            cat = t.get("category", "General")
-            category_breakdown[cat] = category_breakdown.get(cat, 0) + t.get("amount", 0)
+            amt = float(t.get("amount") or 0)
+            tx_type = t.get("type")
+            tx_date = str(t.get("date") or "")
+            cat = t.get("category") or "General"
+
+            if tx_type == "INCOME":
+                total_income += amt
+                income_by_category[cat] = round(income_by_category.get(cat, 0.0) + amt, 2)
+                if tx_date == today_str:
+                    today_income += amt
+                if tx_date.startswith(month_prefix):
+                    this_month_income += amt
+            elif tx_type == "EXPENSE":
+                total_expense += amt
+                category_breakdown[cat] = round(category_breakdown.get(cat, 0.0) + amt, 2)
+                if tx_date == today_str:
+                    today_expense += amt
+                if tx_date.startswith(month_prefix):
+                    this_month_expense += amt
+
+        net_balance = total_income - total_expense
         return {
             "total_income": round(total_income, 2),
             "total_expense": round(total_expense, 2),
             "today_expense": round(today_expense, 2),
+            "today_income": round(today_income, 2),
+            "this_month_income": round(this_month_income, 2),
+            "this_month_expense": round(this_month_expense, 2),
             "net_balance": round(net_balance, 2),
             "currency": txns[0].get("currency", "INR") if txns else "INR",
             "transaction_count": len(txns),
             "category_breakdown": category_breakdown,
-            "recent_transactions": txns[:10]
+            "income_by_category": income_by_category,
+            "recent_transactions": txns[:10],
         }
     except Exception as e:
         print(f"[DB] get_wealth_summary error: {e}")
-        return {"total_income": 0, "total_expense": 0, "net_balance": 0, "today_expense": 0, "currency": "INR", "recent_transactions": []}
+        return empty
 
 
 def get_all_tasks(user_id: str, limit: int = 50) -> list:
@@ -137,7 +183,7 @@ def get_all_tasks(user_id: str, limit: int = 50) -> list:
     try:
         result = (
             supabase.table("tasks")
-            .select("*")
+            .select(_TASK_COLUMNS)
             .eq("user_id", user_id)
             .order("created_at", desc=True)
             .limit(limit)
@@ -156,7 +202,7 @@ def get_tasks_entered_today(user_id: str) -> list:
         today_start = datetime.now().strftime('%Y-%m-%dT00:00:00')
         result = (
             supabase.table("tasks")
-            .select("*")
+            .select(_TASK_COLUMNS)
             .eq("user_id", user_id)
             .gte("created_at", today_start)
             .execute()

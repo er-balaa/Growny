@@ -6,6 +6,7 @@ import ChatView from './components/ChatView';
 import MoneyDashboard from './components/MoneyDashboard';
 import KnowledgeBase from './components/KnowledgeBase';
 import OverviewDashboard from './components/OverviewDashboard';
+import OnboardingTour from './components/OnboardingTour';
 import { taskAPI, moneyAPI } from './services/api';
 import { clearSession, getStoredToken, saveSession } from './google-auth.js';
 import './App.css';
@@ -72,6 +73,27 @@ function App() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [showTour, setShowTour] = useState(false);
+
+  const getTourStorageKey = (u) => {
+    const id = u?.uid || u?.email || 'default';
+    return `growny_tour_completed_${id}`;
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    const key = getTourStorageKey(user);
+    if (!localStorage.getItem(key)) {
+      setShowTour(true);
+    }
+  }, [user]);
+
+  const handleCloseTour = () => {
+    if (user) {
+      localStorage.setItem(getTourStorageKey(user), 'true');
+    }
+    setShowTour(false);
+  };
 
   useEffect(() => {
     // Restore session from localStorage on mount (Google OAuth tokens persist there)
@@ -366,6 +388,7 @@ function App() {
         user={user}
         onSignOut={handleSignOut}
         onNewChat={() => { handleNewChat(); setIsMobileSidebarOpen(false); }}
+        onStartTour={() => { setShowTour(true); setIsMobileSidebarOpen(false); }}
         Avatar={Avatar}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
@@ -499,6 +522,12 @@ function App() {
           </div>
         )}
       </main>
+
+      <OnboardingTour
+        isOpen={showTour}
+        onClose={handleCloseTour}
+        onNavigateView={setActiveView}
+      />
     </div>
   );
 }

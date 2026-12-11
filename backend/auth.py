@@ -10,6 +10,7 @@ No Firebase dependency here at all.
 """
 
 import os
+import hashlib
 import httpx
 import time
 from fastapi import HTTPException, Depends, status
@@ -25,6 +26,19 @@ GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
 security = HTTPBearer()
 
+# Short-lived in-memory cache: sha256(token) -> (user_data, expires_at)
+_TOKEN_CACHE: dict[str, tuple[dict, float]] = {}
+_TOKEN_CACHE_TTL = 60.0
+_TOKEN_CACHE_MAX = 500
+_http_client: httpx.AsyncClient | None = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.AsyncClient(timeout=10)
+    return _http_client
+
 
 async def verify_google_token(
     credentials: HTTPAuthorizationCredentials = Depends(security),
@@ -32,20 +46,26 @@ async def verify_google_token(
     """
     FastAPI dependency that validates a Google OAuth 2.0 access token and
     returns a user dict with uid, email, name, and picture.
+    Uses a short-TTL (60s) cache keyed by SHA-256 hash of the token.
     """
     token = credentials.credentials
 
     if not token or token == "test":
         raise HTTPException(status_code=401, detail="Invalid token")
 
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now = time.time()
+    cached = _TOKEN_CACHE.get(token_hash)
+    if cached and now < cached[1]:
+        return cached[0]
+
     try:
-        async with httpx.AsyncClient() as client:
-            # Fetch user info directly from Google using the access token
-            response = await client.get(
-                GOOGLE_USERINFO_URL,
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=10,
-            )
+        client = _get_http_client()
+        # Fetch user info directly from Google using the access token
+        response = await client.get(
+            GOOGLE_USERINFO_URL,
+            headers={"Authorization": f"Bearer {token}"},
+        )
 
         if response.status_code != 200:
             raise HTTPException(
@@ -101,6 +121,14 @@ async def verify_google_token(
                         json.dump(cache, f)
             except Exception:
                 pass  # Non-critical — don't fail auth if caching breaks
+
+        if len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX:
+            expired = [k for k, (_, exp) in _TOKEN_CACHE.items() if now >= exp]
+            for k in expired:
+                _TOKEN_CACHE.pop(k, None)
+            if len(_TOKEN_CACHE) >= _TOKEN_CACHE_MAX:
+                _TOKEN_CACHE.clear()
+        _TOKEN_CACHE[token_hash] = (user_data, now + _TOKEN_CACHE_TTL)
 
         return user_data
 

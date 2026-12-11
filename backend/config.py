@@ -7,6 +7,9 @@ from groq import Groq
 env_path = pathlib.Path(__file__).parent / '.env'
 load_dotenv(dotenv_path=env_path)
 
+# Model — read from env or fall back to best available on free tier
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
 # Supabase Initialization
 supabase = None
 supabase_url = os.getenv("SUPABASE_URL")

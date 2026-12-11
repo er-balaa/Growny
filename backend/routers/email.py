@@ -15,7 +15,7 @@ from services.email_service import (
     send_important_alert,
     send_missed_info_reminder,
 )
-from config import groq_client
+from config import groq_client, GROQ_MODEL
 from datetime import datetime, date
 
 router = APIRouter()
@@ -31,7 +31,7 @@ def _groq_insight(prompt: str) -> str:
         return "Keep tracking your finances for better insights!"
     try:
         resp = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=GROQ_MODEL,
             messages=[{"role": "user", "content": prompt}],
             temperature=0.4,
         )

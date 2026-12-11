@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from auth import verify_google_token
 from models import ChatMessage, AgentResponse
 from agents.orchestrator import route_message
@@ -15,12 +16,13 @@ async def unified_chat(chat: ChatMessage, user_data: dict = Depends(verify_googl
         raise HTTPException(status_code=400, detail="Chat text cannot be empty")
         
     try:
-        result = route_message(
+        result = await run_in_threadpool(
+            route_message,
             text=chat.text,
             user_id=user_data['uid'],
             history=chat.history,
             user_email=user_data.get('email', ''),
-            user_name=user_data.get('name') or 'there'
+            user_name=user_data.get('name') or 'there',
         )
         return AgentResponse(
             reply=result.get("reply", "Done."),

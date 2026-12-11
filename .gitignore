@@ -99,6 +99,10 @@ Thumbs.db
 firebase-admin-sdk.json
 *.pem
 
+# Backend runtime data (auto-generated, not for version control)
+backend/sent_emails.json
+backend/user_emails.json
+
 # Test files
 test_*.py
 quick_test.py
